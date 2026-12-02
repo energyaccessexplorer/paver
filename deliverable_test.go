@@ -144,6 +144,37 @@ func assert_deliverable_layout(t *testing.T, path string, predictors ...string) 
 			t.Errorf("band %d: block %v, want %dx%d strips", i+1, b.Block, j.Size[0], rows)
 		}
 	}
+
+	if err := bands_contiguous(path); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestBandsContiguousRejectsStripsInterleavedAcrossBands(t *testing.T) {
+	test_tmpdir(t)
+
+	const w, h = 300, 200
+	in := filepath.Join(tmpdir, "in.tif")
+	write_raster(t, in, w, h, gdal.Float32, []test_band{
+		{values: smooth(w, h, func(x, y int) float64 { return float64(x) })},
+		{values: smooth(w, h, func(x, y int) float64 { return float64(y) })},
+	})
+
+	scattered := filepath.Join(tmpdir, "scattered.tif")
+	if err := gdal_translate(append(deliverable_options("1"), in, scattered)); err != nil {
+		t.Fatal(err)
+	}
+	if err := bands_contiguous(scattered); err == nil {
+		t.Error("strips copied from a pixel-interleaved source passed as contiguous")
+	}
+
+	out, _, err := raster_deliverable(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := bands_contiguous(out); err != nil {
+		t.Error(err)
+	}
 }
 
 func test_tmpdir(t *testing.T) {

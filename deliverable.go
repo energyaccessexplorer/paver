@@ -1,9 +1,10 @@
 package main
 
 // Every GeoTIFF leaves paver in one encoding, whatever wrote it. Readers fetch
-// whole files and whole bands, so the layout serves decoding: one plane per
-// band, so a reader decodes only the bands it asks for, in 64-row strips
-// (taller decode no faster; tiles decode slower and only help reading spatial
+// whole bands, so the layout serves that: one plane per band, each band one
+// contiguous run of the file, so a reader fetches a band with a single range
+// request and decodes only the bands it asks for, in 64-row strips (taller
+// decode no faster; tiles decode slower and only help reading spatial
 // windows). DEFLATE with or without a predictor, whichever is smaller:
 // differencing pays on smooth fields and costs on categorical ones. Encoding
 // never changes a value; deliver checks.
@@ -17,11 +18,12 @@ import (
 	"math"
 	"os"
 	"os/exec"
+	"strconv"
 )
 
 // deliverable_version names the encoding; bump it when deliverable_options
 // changes so `paver repave` redoes what it already did.
-const deliverable_version = "1"
+const deliverable_version = "2"
 
 const deliverable_strip_rows = 64
 
@@ -100,13 +102,81 @@ func file_size(f filename) int64 {
 	return st.Size()
 }
 
+// band_ordered returns a VRT of in that declares its bands interleaved by band.
+// GDAL copies blocks in the order its source declares, so a pixel-interleaved
+// source scatters each band's strips through the output; read through this VRT
+// every band is written as one contiguous run.
+func band_ordered(in filename) (filename, error) {
+	vrt := _filename() + ".vrt"
+
+	if err := gdal_translate([]string{"-of", "VRT", in, vrt}); err != nil {
+		return "", err
+	}
+
+	ds, err := gdal.OpenEx(vrt, gdal.OFRaster|gdal.OFUpdate, nil, nil, nil)
+	if err != nil {
+		trash(vrt)
+		return "", err
+	}
+
+	err = ds.SetMetadataItem("INTERLEAVE", "BAND", "IMAGE_STRUCTURE")
+	ds.Close()
+	if err != nil {
+		trash(vrt)
+		return "", err
+	}
+
+	return vrt, nil
+}
+
+// bands_contiguous checks that each band's blocks follow one another in f.
+func bands_contiguous(f filename) error {
+	ds, err := gdal.Open(f, gdal.ReadOnly)
+	if err != nil {
+		return err
+	}
+	defer ds.Close()
+
+	for i := 1; i <= ds.RasterCount(); i++ {
+		band := ds.RasterBand(i)
+		bx, by := band.BlockSize()
+		nx := (ds.RasterXSize() + bx - 1) / bx
+		ny := (ds.RasterYSize() + by - 1) / by
+
+		end := int64(-1)
+		for y := 0; y < ny; y++ {
+			for x := 0; x < nx; x++ {
+				offset, err1 := strconv.ParseInt(band.MetadataItem(fmt.Sprintf("BLOCK_OFFSET_%d_%d", x, y), "TIFF"), 10, 64)
+				size, err2 := strconv.ParseInt(band.MetadataItem(fmt.Sprintf("BLOCK_SIZE_%d_%d", x, y), "TIFF"), 10, 64)
+				if err1 != nil || err2 != nil {
+					return fmt.Errorf("band %d: block %d,%d has no offset", i, x, y)
+				}
+
+				if end >= 0 && offset != end {
+					return fmt.Errorf("band %d: block %d,%d at %d, not %d", i, x, y, offset, end)
+				}
+				end = offset + size
+			}
+		}
+	}
+
+	return nil
+}
+
 // raster_deliverable writes in's deliverable encoding to a new file, checks it
-// holds exactly in's raster, and returns it with the predictor it chose.
+// holds exactly in's raster with every band contiguous, and returns it with the
+// predictor it chose.
 func raster_deliverable(in filename) (filename, string, error) {
 	differencing, err := differencing_predictor(in)
 	if err != nil {
 		return "", "", err
 	}
+
+	src, err := band_ordered(in)
+	if err != nil {
+		return "", "", err
+	}
+	defer trash(src)
 
 	var best filename
 	var chosen string
@@ -114,7 +184,7 @@ func raster_deliverable(in filename) (filename, string, error) {
 	for _, p := range []string{"1", differencing} {
 		out := _filename() + ".tif"
 
-		if err := gdal_translate(append(deliverable_options(p), in, out)); err != nil {
+		if err := gdal_translate(append(deliverable_options(p), src, out)); err != nil {
 			trash(out)
 			if best != "" {
 				trash(best)
@@ -135,6 +205,11 @@ func raster_deliverable(in filename) (filename, string, error) {
 	if err := rasters_identical(in, best); err != nil {
 		trash(best)
 		return "", "", fmt.Errorf("deliverable differs from its source: %w", err)
+	}
+
+	if err := bands_contiguous(best); err != nil {
+		trash(best)
+		return "", "", fmt.Errorf("deliverable bands are not contiguous: %w", err)
 	}
 
 	return best, chosen, nil
