@@ -6,7 +6,7 @@ name: TEST DEPLOY
 
 on:
   push:
-    branches: [ '**', '!trunk', '!production', '!staging' ]
+    branches: [ '**', '!trunk', '!production' ]
 
 jobs:
   build-deploy:
@@ -57,7 +57,9 @@ jobs:
         run: |
           export CGO_LDFLAGS="$(gdal-config --libs)"
           export CGO_CFLAGS="$(gdal-config --cflags)"
-          go build -ldflags "-s -X main.SOCKET_ACCEPT_PATTERN=${{ vars.PAVER_STAGING_SOCKET_ACCEPT_PATTERN }}" -o paver .
+          go build -ldflags "-s \
+            -X main.SOCKET_ACCEPT_PATTERN=${{ vars.PAVER_STAGING_SOCKET_ACCEPT_PATTERN }} \
+            -X main.COMMIT_SHA=${GITHUB_SHA:0:7}" -o paver .
 
       - name: Deploy
         if: steps.ticket.outputs.matched == 'true'
@@ -67,3 +69,14 @@ jobs:
             -H "Authorization: Bearer ${{ secrets.PAVER_DEPLOY_TOKEN }}" \
             --data-binary @paver \
             "https://${{ vars.PAVER_SERVER_HOST }}/deploy/${{ steps.ticket.outputs.id }}"
+
+      - name: Verify the running paver is this commit
+        if: steps.ticket.outputs.matched == 'true'
+        run: |
+          for i in $(seq 1 15); do
+            got=$(curl -fsS "https://${{ vars.PAVER_SERVER_HOST }}/${{ steps.ticket.outputs.id }}/paver/commit" || true)
+            [ "$got" = "${GITHUB_SHA:0:7}" ] && exit 0
+            sleep 2
+          done
+          echo "expected ${GITHUB_SHA:0:7}, got '$got'" >&2
+          exit 1
