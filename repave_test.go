@@ -108,6 +108,40 @@ func TestRepaveReencodesUnderNewKeys(t *testing.T) {
 	}
 }
 
+func TestRepaveRewritesNonContiguousBands(t *testing.T) {
+	test_tmpdir(t)
+
+	const w, h = 300, 200
+	in := filepath.Join(tmpdir, "in.tif")
+	write_raster(t, in, w, h, gdal.Float32, []test_band{
+		{values: smooth(w, h, func(x, y int) float64 { return float64(x) })},
+		{values: smooth(w, h, func(x, y int) float64 { return float64(y) })},
+	})
+
+	scattered := filepath.Join(tmpdir, "scattered.tif")
+	if err := gdal_translate(append(deliverable_options("1"), in, scattered)); err != nil {
+		t.Fatal(err)
+	}
+	if err := bands_contiguous(scattered); err == nil {
+		t.Fatal("fixture already has contiguous bands")
+	}
+
+	s := serve_files(t, map[string]string{"/r": scattered})
+	bucket := local_bucket()
+	e := run_job(t, repave_job{Endpoint: s.URL + "/r"}, &bucket)
+	if e.Status != repave_done {
+		t.Fatalf("equal samples hid the layout change: %+v", e)
+	}
+
+	written := filepath.Join(bucket.Directory, e.SHA256+".tif")
+	if err := rasters_identical(scattered, written); err != nil {
+		t.Fatal(err)
+	}
+	if err := bands_contiguous(written); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestRepaveRefusesEndpointsOutsideAnS3Bucket(t *testing.T) {
 	test_tmpdir(t)
 
