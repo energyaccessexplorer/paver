@@ -42,16 +42,16 @@ jobs:
       - name: Ship binary
         run: |
           scp -P 22 -i ~/.ssh/deploy_key paver \
-            ubuntu@test.energyaccessexplorer.org:incoming/paver
+            paverci@test.energyaccessexplorer.org:incoming/paver
 
       - name: Install and restart
         run: |
           ssh -p 22 -i ~/.ssh/deploy_key \
-            ubuntu@test.energyaccessexplorer.org \
+            paverci@test.energyaccessexplorer.org \
             sudo /usr/local/sbin/paver-deploy.sh
 
       - name: Verify the running paver is this staging commit
         run: |
           ssh -p 22 -i ~/.ssh/deploy_key \
-            ubuntu@test.energyaccessexplorer.org \
+            paverci@test.energyaccessexplorer.org \
             "test \"\$(curl -fsS --unix-socket /tmp/paver-server.sock http://localhost/commit)\" = '${GITHUB_SHA:0:7}'"
