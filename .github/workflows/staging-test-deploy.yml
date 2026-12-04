@@ -35,23 +35,23 @@ jobs:
       - name: Set up SSH
         run: |
           mkdir -p ~/.ssh
-          echo "${{ secrets.PR_DEPLOY_KEY }}" > ~/.ssh/deploy_key
+          echo "${{ secrets.TEST_DEPLOY_KEY }}" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
-          ssh-keyscan -p ${{ secrets.PR_DEPLOY_PORT }} -H ${{ secrets.PR_DEPLOY_HOST }} >> ~/.ssh/known_hosts
+          ssh-keyscan -p 22 -H test.energyaccessexplorer.org >> ~/.ssh/known_hosts
 
       - name: Ship binary
         run: |
-          scp -P ${{ secrets.PR_DEPLOY_PORT }} -i ~/.ssh/deploy_key paver \
-            ${{ secrets.PR_DEPLOY_USER }}@${{ secrets.PR_DEPLOY_HOST }}:incoming/paver
+          scp -P 22 -i ~/.ssh/deploy_key paver \
+            ubuntu@test.energyaccessexplorer.org:incoming/paver
 
       - name: Install and restart
         run: |
-          ssh -p ${{ secrets.PR_DEPLOY_PORT }} -i ~/.ssh/deploy_key \
-            ${{ secrets.PR_DEPLOY_USER }}@${{ secrets.PR_DEPLOY_HOST }} \
+          ssh -p 22 -i ~/.ssh/deploy_key \
+            ubuntu@test.energyaccessexplorer.org \
             sudo /usr/local/sbin/paver-deploy.sh
 
       - name: Verify the running paver is this staging commit
         run: |
-          ssh -p ${{ secrets.PR_DEPLOY_PORT }} -i ~/.ssh/deploy_key \
-            ${{ secrets.PR_DEPLOY_USER }}@${{ secrets.PR_DEPLOY_HOST }} \
+          ssh -p 22 -i ~/.ssh/deploy_key \
+            ubuntu@test.energyaccessexplorer.org \
             "test \"\$(curl -fsS --unix-socket /tmp/paver-server.sock http://localhost/commit)\" = '${GITHUB_SHA:0:7}'"
