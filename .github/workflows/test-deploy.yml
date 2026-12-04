@@ -41,7 +41,7 @@ jobs:
           sudo apt-get install -y libgdal-dev gdal-bin pkg-config
 
       - name: Merge ${{ github.event.repository.default_branch }} before building
-        if: steps.ticket.outputs.matched == 'true'
+        if: steps.ticket.outputs.matched == 'true' && github.ref_name != 'staging'
         env:
           BASE: ${{ github.event.repository.default_branch }}
         run: |
