@@ -13,10 +13,10 @@ import (
 )
 
 // /EAE-464/paver/routines?... -> ticket="EAE-464", service="paver", rest="/routines?...".
-var ticket_path_re = regexp.MustCompile(`^/([A-Z]+-[0-9]+)/(paver|departer)(/.*)$`)
+var ticket_path_re = regexp.MustCompile(`^/(staging|[A-Z]+-[0-9]+)/(paver|departer)(/.*)$`)
 
 // /EAE-464/departer/builds/<file> — finished departer logs and zips.
-var departer_builds_re = regexp.MustCompile(`^/([A-Z]+-[0-9]+)/departer/builds/(.+)$`)
+var departer_builds_re = regexp.MustCompile(`^/(staging|[A-Z]+-[0-9]+)/departer/builds/(.+)$`)
 
 func proxy_handler(reg *registry) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {

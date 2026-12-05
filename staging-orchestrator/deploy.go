@@ -12,7 +12,8 @@ import (
 
 // POST /deploy/<TICKET> ships the paver binary, POST /deploy/<TICKET>/departer
 // the departer one; both land as <tickets-path>/<TICKET>/<service>.
-var deploy_path_re = regexp.MustCompile(`^/deploy/([A-Z]+-[0-9]+)(/(paver|departer))?$`)
+// staging is the shared instance; EAE-### names are per-ticket instances.
+var deploy_path_re = regexp.MustCompile(`^/deploy/(staging|[A-Z]+-[0-9]+)(/(paver|departer))?$`)
 
 // Sanity cap, not a tight budget.
 const max_binary_size = 200 << 20
